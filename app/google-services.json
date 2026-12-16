@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "489292344280",
+    "project_id": "nursing-first-live",
+    "storage_bucket": "nursing-first-live.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:489292344280:android:e612d9f3079fbcaff760ad",
+        "android_client_info": {
+          "package_name": "nursing.firstlive"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAeqLRF6_eF5H0phIuuk8EP_yN6l1FGxwE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
