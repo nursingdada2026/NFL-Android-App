@@ -1,12 +1,15 @@
 package Nursing.firstlive
 
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -45,6 +48,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        // Poore app mein screenshot aur screen recording hamesha block rakhne ke liye
+        window.setFlags(
+            WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_SECURE
+        )
+
         OneSignal.Debug.logLevel = LogLevel.VERBOSE
         OneSignal.initWithContext(this, oneSignalAppId)
         CoroutineScope(Dispatchers.Main).launch {
@@ -53,6 +62,15 @@ class MainActivity : AppCompatActivity() {
 
         val rootLayout = FrameLayout(this).apply {
             setBackgroundColor(Color.parseColor("#0B1E3F"))
+        }
+
+        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                8
+            )
+            max = 100
+            visibility = View.GONE
         }
 
         webView = WebView(this).apply {
@@ -71,6 +89,8 @@ class MainActivity : AppCompatActivity() {
                 useWideViewPort = true
                 loadWithOverviewMode = true
             }
+            addJavascriptInterface(WebAppInterface(this@MainActivity), "Android")
+
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
@@ -88,10 +108,15 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                    progressBar.progress = newProgress
-                    progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
+                    if (newProgress < 100) {
+                        progressBar.visibility = View.VISIBLE
+                        progressBar.progress = newProgress
+                    } else {
+                        progressBar.visibility = View.GONE
+                    }
                 }
 
                 override fun onShowFileChooser(
@@ -101,14 +126,10 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     this@MainActivity.filePathCallback?.onReceiveValue(null)
                     this@MainActivity.filePathCallback = filePathCallback
+                    val intent = fileChooserParams?.createIntent() ?: return false
                     return try {
-                        val intent = fileChooserParams?.createIntent()
-                        if (intent != null) {
-                            fileChooserLauncher.launch(intent)
-                            true
-                        } else {
-                            false
-                        }
+                        fileChooserLauncher.launch(intent)
+                        true
                     } catch (e: Exception) {
                         this@MainActivity.filePathCallback = null
                         false
@@ -117,28 +138,33 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                8
-            )
-            max = 100
-        }
-
         rootLayout.addView(webView)
         rootLayout.addView(progressBar)
         setContentView(rootLayout)
+
+        webView.loadUrl(appUrl)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) {
                     webView.goBack()
                 } else {
-                    finish()
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
                 }
             }
         })
+    }
+}
 
-        webView.loadUrl(appUrl)
+class WebAppInterface(private val activity: Activity) {
+    @JavascriptInterface
+    fun setSecureFlag(enable: Boolean) {
+        activity.runOnUiThread {
+            activity.window.setFlags(
+                WindowManager.LayoutParams.FLAG_SECURE,
+                WindowManager.LayoutParams.FLAG_SECURE
+            )
+        }
     }
 }
