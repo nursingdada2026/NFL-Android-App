@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace 'Nursing.firstlive'
+    namespace 'nursing.firstlive'
     compileSdk 34
 
     defaultConfig {
-        applicationId "Nursing.firstlive"
+        applicationId "nursing.firstlive"
         minSdk 24
         targetSdk 34
         versionCode 1
