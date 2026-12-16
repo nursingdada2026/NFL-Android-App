@@ -2,10 +2,17 @@ package Nursing.firstlive
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Bundle
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -17,8 +24,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -32,6 +43,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var progressBar: ProgressBar
+    private lateinit var offlineLayout: LinearLayout
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 
     private val appUrl = "https://nursing-first-live-nfl.vercel.app"
@@ -55,6 +67,7 @@ class MainActivity : AppCompatActivity() {
         // 2. Test ya notes padhte waqt screen apne aap off nahi hogi
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
+        // 3. OneSignal Push Notifications
         OneSignal.Debug.logLevel = LogLevel.VERBOSE
         OneSignal.initWithContext(this, oneSignalAppId)
         CoroutineScope(Dispatchers.Main).launch {
@@ -74,6 +87,81 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
         }
 
+        // Offline Screen Layout ("Internet Connection Band Hai")
+        offlineLayout = LinearLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setBackgroundColor(Color.parseColor("#0B1E3F"))
+            setPadding(48, 48, 48, 48)
+            visibility = View.GONE
+
+            val cardLayout = LinearLayout(this@MainActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+                setPadding(56, 64, 56, 64)
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#13294B"))
+                    cornerRadius = 36f
+                    setStroke(2, Color.parseColor("#2A4B7C"))
+                }
+            }
+
+            val titleText = TextView(this@MainActivity).apply {
+                text = "Internet Connection Band Hai"
+                setTextColor(Color.WHITE)
+                textSize = 20f
+                setTypeface(null, Typeface.BOLD)
+                gravity = Gravity.CENTER
+            }
+
+            val subtitleText = TextView(this@MainActivity).apply {
+                text = "Apna mobile data ya Wi-Fi check karein aur dobara koshish karein."
+                setTextColor(Color.parseColor("#CBD5E1"))
+                textSize = 14f
+                gravity = Gravity.CENTER
+                setPadding(0, 24, 0, 48)
+            }
+
+            val retryButton = Button(this@MainActivity).apply {
+                text = "Retry / Dobara Koshish Karein"
+                setTextColor(Color.WHITE)
+                textSize = 15f
+                setTypeface(null, Typeface.BOLD)
+                isAllCaps = false
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#00A8FF"))
+                    cornerRadius = 24f
+                }
+                setOnClickListener {
+                    offlineLayout.visibility = View.GONE
+                    webView.visibility = View.VISIBLE
+                    val currentUrl = webView.url
+                    if (currentUrl.isNullOrEmpty() || currentUrl == "about:blank") {
+                        webView.loadUrl(appUrl)
+                    } else {
+                        webView.reload()
+                    }
+                }
+            }
+
+            cardLayout.addView(titleText)
+            cardLayout.addView(subtitleText)
+            cardLayout.addView(retryButton)
+            addView(cardLayout)
+        }
+
         webView = WebView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -88,100 +176,93 @@ class MainActivity : AppCompatActivity() {
                 databaseEnabled = true
                 allowFileAccess = true
                 allowContentAccess = true
-                cacheMode = WebSettings.LOAD_DEFAULT
-                mediaPlaybackRequiresUserGesture = false
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                setSupportZoom(false)
-                builtInZoomControls = false
-                displayZoomControls = false
+                loadsImagesAutomatically = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                setSupportMultipleWindows(false)
+                userAgentString = "$userAgentString NFLAndroidApp"
             }
 
-            addJavascriptInterface(WebAppInterface(this@MainActivity), "Android")
-
-            // 3. PDF aur notes download support
-            setDownloadListener { url, _, _, _, _ ->
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                } catch (_: Exception) {
-                }
-            }
+            addJavascriptInterface(NFLAppBridge(), "AndroidApp")
+            addJavascriptInterface(NFLAppBridge(), "NFLApp")
 
             webViewClient = object : WebViewClient() {
+
                 override fun shouldOverrideUrlLoading(
                     view: WebView?,
                     request: WebResourceRequest?
                 ): Boolean {
                     val url = request?.url?.toString() ?: return false
-                    if (url.startsWith(appUrl)) {
-                        return false
+
+                    // Intent URLs handle karein
+                    if (url.startsWith("intent://")) {
+                        try {
+                            val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                            if (intent.resolveActivity(packageManager) != null) {
+                                startActivity(intent)
+                            } else {
+                                val fallbackUrl = intent.getStringExtra("browser_fallback_url")
+                                if (!fallbackUrl.isNullOrEmpty()) {
+                                    view?.loadUrl(fallbackUrl)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Toast.makeText(this@MainActivity, "Link open nahi ho paya", Toast.LENGTH_SHORT).show()
+                        }
+                        return true
                     }
-                    return try {
-                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                        true
-                    } catch (_: Exception) {
-                        false
+
+                    // WhatsApp, Telegram, Call, Email, Play Store, YouTube, Instagram ko bahar app mein kholein
+                    val isExternalLink = url.startsWith("whatsapp://") ||
+                            url.startsWith("https://wa.me/") ||
+                            url.startsWith("https://api.whatsapp.com/") ||
+                            url.startsWith("tg://") ||
+                            url.startsWith("https://t.me/") ||
+                            url.startsWith("tel:") ||
+                            url.startsWith("mailto:") ||
+                            url.startsWith("market://") ||
+                            url.contains("play.google.com") ||
+                            url.contains("youtube.com") ||
+                            url.contains("youtu.be") ||
+                            url.contains("instagram.com")
+
+                    if (isExternalLink) {
+                        try {
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                            startActivity(intent)
+                        } catch (e: ActivityNotFoundException) {
+                            Toast.makeText(
+                                this@MainActivity,
+                                "Yeh app phone mein install nahi hai",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                        return true
+                    }
+
+                    return false
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (isNetworkAvailable(this@MainActivity)) {
+                        offlineLayout.visibility = View.GONE
+                        webView.visibility = View.VISIBLE
                     }
                 }
 
-                // 4. Internet band hone par Royal Navy Blue offline screen (URL hide rahega)
                 override fun onReceivedError(
                     view: WebView?,
                     request: WebResourceRequest?,
                     error: WebResourceError?
                 ) {
-                    if (request?.isForMainFrame == true) {
-                        val offlineHtml = """
-                            <!DOCTYPE html>
-                            <html>
-                            <head>
-                                <meta name="viewport" content="width=device-width, initial-scale=1.0">
-                                <style>
-                                    body {
-                                        margin: 0;
-                                        background: #0B1E3F;
-                                        color: #FFFFFF;
-                                        font-family: sans-serif;
-                                        display: flex;
-                                        align-items: center;
-                                        justify-content: center;
-                                        height: 100vh;
-                                        text-align: center;
-                                        padding: 24px;
-                                        box-sizing: border-box;
-                                    }
-                                    .card {
-                                        background: rgba(255,255,255,0.08);
-                                        border: 1px solid rgba(255,255,255,0.15);
-                                        border-radius: 18px;
-                                        padding: 28px 22px;
-                                        max-width: 340px;
-                                        width: 100%;
-                                    }
-                                    h2 { margin: 0 0 10px; font-size: 20px; }
-                                    p { margin: 0 0 22px; font-size: 14px; color: #CBD5E1; line-height: 1.5; }
-                                    button {
-                                        background: #2563EB;
-                                        color: #FFFFFF;
-                                        border: none;
-                                        border-radius: 12px;
-                                        padding: 13px 26px;
-                                        font-size: 15px;
-                                        font-weight: 600;
-                                        width: 100%;
-                                    }
-                                </style>
-                            </head>
-                            <body>
-                                <div class="card">
-                                    <h2>Internet Connection Band Hai</h2>
-                                    <p>Apna mobile data ya Wi-Fi check karein aur dobara koshish karein.</p>
-                                    <button onclick="window.location.replace('$appUrl')">Retry / Dobara Koshish Karein</button>
-                                </div>
-                            </body>
-                            </html>
-                        """.trimIndent()
-                        view?.loadDataWithBaseURL(null, offlineHtml, "text/html", "UTF-8", null)
+                    // Sirf main page aur asli internet error par hi offline screen dikhayein
+                    if (request?.isForMainFrame == true &&
+                        error?.errorCode != ERROR_UNSUPPORTED_SCHEME &&
+                        error?.errorCode != ERROR_FAILED_SSL_HANDSHAKE &&
+                        !isNetworkAvailable(this@MainActivity)
+                    ) {
+                        webView.visibility = View.GONE
+                        offlineLayout.visibility = View.VISIBLE
                     }
                 }
             }
@@ -203,60 +284,66 @@ class MainActivity : AppCompatActivity() {
                 ): Boolean {
                     this@MainActivity.filePathCallback?.onReceiveValue(null)
                     this@MainActivity.filePathCallback = filePathCallback
-                    val intent = fileChooserParams?.createIntent() ?: return false
                     return try {
-                        fileChooserLauncher.launch(intent)
-                        true
-                    } catch (_: Exception) {
+                        val intent = fileChooserParams?.createIntent()
+                        if (intent != null) {
+                            fileChooserLauncher.launch(intent)
+                            true
+                        } else {
+                            false
+                        }
+                    } catch (e: Exception) {
                         this@MainActivity.filePathCallback = null
                         false
                     }
                 }
             }
+
+            setDownloadListener { url, _, _, _, _ ->
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                    startActivity(intent)
+                } catch (e: Exception) {
+                    Toast.makeText(this@MainActivity, "Download start nahi ho paya", Toast.LENGTH_SHORT).show()
+                }
+            }
         }
 
         rootLayout.addView(webView)
+        rootLayout.addView(offlineLayout)
         rootLayout.addView(progressBar)
         setContentView(rootLayout)
-
-        webView.loadUrl(appUrl)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) {
                     webView.goBack()
                 } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                    finish()
                 }
             }
         })
-    }
-}
 
-class WebAppInterface(private val activity: Activity) {
-    @JavascriptInterface
-    fun setSecureFlag(enable: Boolean) {
-        activity.runOnUiThread {
-            activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (isNetworkAvailable(this)) {
+            webView.loadUrl(appUrl)
+        } else {
+            webView.visibility = View.GONE
+            offlineLayout.visibility = View.VISIBLE
         }
     }
 
-    @JavascriptInterface
-    fun getAppVersion(): String {
-        return try {
-            activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "1.0"
-        } catch (_: Exception) {
-            "1.0"
-        }
+    private fun isNetworkAvailable(context: Context): Boolean {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork ?: return false
+        val capabilities = cm.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    @JavascriptInterface
-    fun shareText(text: String) {
-        val sendIntent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
-        }
-        activity.startActivity(Intent.createChooser(sendIntent, "Share via"))
+    inner class NFLAppBridge {
+        @JavascriptInterface
+        fun isApp(): Boolean = true
+
+        @JavascriptInterface
+        fun getPlatform(): String = "android"
     }
 }
