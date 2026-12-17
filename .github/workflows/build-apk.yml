@@ -35,7 +35,7 @@ jobs:
             -keyalg RSA -keysize 2048 -validity 10000 \
             -alias "$KEY_ALIAS" \
             -storepass "$STORE_PASSWORD" \
-            -keypass "$KEY_PASSWORD" \
+            -keypass "$STORE_PASSWORD" \
             -dname "CN=Nursing First Live, OU=Education, O=NFL, L=Bhilwara, ST=Rajasthan, C=IN"
 
       - name: Build Signed Release APK
