@@ -1,12 +1,16 @@
-name: Build Nursing First Live APK
+name: Build Signed Release APK
 
-on: [push, workflow_dispatch]
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Checkout repository
+      - name: Checkout code
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -15,16 +19,38 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+      - name: Generate Release Keystore
+        env:
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          keytool -genkeypair -v \
+            -keystore app/release.jks \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias "$KEY_ALIAS" \
+            -storepass "$STORE_PASSWORD" \
+            -keypass "$KEY_PASSWORD" \
+            -dname "CN=Nursing First Live, OU=Education, O=NFL, L=Bhilwara, ST=Rajasthan, C=IN"
 
-      - name: Build Debug APK
-        run: gradle assembleDebug
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
 
-      - name: Upload APK Artifact
+      - name: Build Signed Release APK
+        env:
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+
+      - name: Upload Signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nursing-First-Live-OneSignal-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: Nursing-First-Live-Release-APK
+          path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload Keystore (Save for future updates)
+        uses: actions/upload-artifact@v4
+        with:
+          name: NFL-Keystore-Backup
+          path: app/release.jks
